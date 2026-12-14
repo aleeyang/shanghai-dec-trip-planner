@@ -65,12 +65,12 @@ function renderChinaRouteMap() {
   const arcs = DESTINATIONS.map(d => {
     const mx = (hub.x + d.mapPos.x) / 2;
     const my = (hub.y + d.mapPos.y) / 2 - 26;
-    const color = d.tags.includes('snow') ? '#0284c7' : '#f59e0b';
+    const color = d.tags.includes('snow') ? '#007aff' : '#ff9500';
     return `<path class="map-arc" data-id="${d.id}" d="M ${hub.x} ${hub.y} Q ${mx} ${my} ${d.mapPos.x} ${d.mapPos.y}" fill="none" stroke="${color}" stroke-width="1.8" stroke-dasharray="4 4" opacity="0.6" />`;
   }).join('');
 
   const nodes = DESTINATIONS.map(d => {
-    const color = d.tags.includes('snow') ? '#0284c7' : '#f59e0b';
+    const color = d.tags.includes('snow') ? '#007aff' : '#ff9500';
     const labelOffsetX = d.mapPos.lx || 10;
     const labelOffsetY = d.mapPos.ly || 4;
     return `
@@ -130,7 +130,7 @@ function renderCards() {
   grid.innerHTML = list.map((d, index) => {
     const total = getDefaultTotal(d);
     const pct = Math.min(100, Math.round((total / 5000) * 100));
-    const fillColor = total <= 3800 ? '#059669' : (total <= 4650 ? '#2563eb' : '#d97706');
+    const fillColor = total <= 3800 ? '#1d8348' : (total <= 4650 ? '#0071e3' : '#b25000');
     const comfortClass = d.comfortScore >= 85 ? 'comfort-good' : (d.comfortScore >= 70 ? 'comfort-mid' : 'comfort-warn');
     const t0 = d.transportOptions[0];
 
@@ -284,7 +284,7 @@ function renderModalContent() {
         </div>
         <div style="text-align:right;">
           <div style="font-size:12px;color:#64748b;">当前试算 2人全包总价</div>
-          <div style="font-size:26px;font-weight:800;color:${diff >= 0 ? '#2563eb' : '#dc2626'};">¥${grandTotal.toLocaleString()}</div>
+          <div style="font-size:28px;font-weight:700;letter-spacing:-0.03em;color:${diff >= 0 ? '#1d1d1f' : '#d70015'};">¥${grandTotal.toLocaleString()}</div>
         </div>
       </div>
 
