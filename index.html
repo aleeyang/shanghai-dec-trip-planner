@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>上海出发 · 12月18–21日 两人5K内冬日高性价比出行规划</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <!-- Top Sticky Header -->
+  <header class="top-header">
+    <div class="container header-inner">
+      <div class="brand">
+        <span class="brand-icon">❄️</span>
+        <div>
+          <h1>上海冬日 4天3晚 · 10大高性价比精选</h1>
+          <p class="subtitle">2026.12.18 (周五) 出发 → 12.21 (周一) 返沪 · 2人总预算 ≤ ¥5,000（含吃住行+门票）</p>
+        </div>
+      </div>
+      <div class="header-badges">
+        <span class="pill pill-live">● 实时机票/高铁报价</span>
+        <span class="pill pill-weather">☀️ 仅选晴天/下雪</span>
+        <span class="pill pill-exclude">已排除三亚/云南/港澳</span>
+      </div>
+    </div>
+  </header>
+
+  <!-- Hero + Interactive China Route Map -->
+  <section class="hero-section">
+    <div class="container hero-grid">
+      <div class="hero-left">
+        <div class="hero-tag">基于 Google Flights · Trip.com 12306 · 小红书12月实拍整理</div>
+        <h2>哪座城最值得这周五出发？<br /><span>按「性价比 + 出行舒适度」智能排序</span></h2>
+        <p class="hero-desc">
+          已自动剔除本周末下雨的华南/黄山线路及超预算的延吉/张家界直飞。默认排序优先推荐<strong>白天舒适航班、耗时短、预算宽裕</strong>的城市，将<strong>红眼返程或 6小时+ 长车程</strong>方案自动排在靠后位置，您也可随时切换排序。
+        </p>
+
+        <!-- Quick Stats -->
+        <div class="hero-stats">
+          <div class="stat-box">
+            <div class="stat-num">¥3,100</div>
+            <div class="stat-label">最低2人全包价（青岛）</div>
+          </div>
+          <div class="stat-box">
+            <div class="stat-num">10 城</div>
+            <div class="stat-label">覆盖海滨/古都/雪山/东北</div>
+          </div>
+          <div class="stat-box">
+            <div class="stat-num">100%</div>
+            <div class="stat-label">实查12/18–21实时余票</div>
+          </div>
+        </div>
+
+        <!-- Warning Note -->
+        <div class="alert-strip">
+          <span>💡</span>
+          <span>点击下方任意卡片或右侧地图城市，即可打开 <strong>4天逐日交互路线规划 + 2人实时预算试算器 + 小红书实拍图集</strong>。</span>
+        </div>
+      </div>
+
+      <!-- Interactive SVG Route Map from Shanghai -->
+      <div class="hero-map-card">
+        <div class="map-header">
+          <span>✈️ 上海出发 · 10大目的地航线/高铁图</span>
+          <span class="map-legend">
+            <i class="dot dot-snow"></i>下雪
+            <i class="dot dot-sun"></i>晴天
+            <i class="dot dot-hub"></i>上海出发
+          </span>
+        </div>
+        <div id="china-route-map" class="svg-map-wrap"></div>
+        <div id="map-hover-info" class="map-hover-bar">
+          悬停或点击地图圆点，快速预览交通耗时、天气与 2 人总预算
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Control Bar: Sort & Filter -->
+  <section class="controls-bar">
+    <div class="container controls-inner">
+      <div class="control-group">
+        <span class="control-label">排序方式：</span>
+        <div class="segmented" id="sort-controls">
+          <button class="seg-btn active" data-sort="smart">🔥 综合推荐（性价比+舒适时刻）</button>
+          <button class="seg-btn" data-sort="price">💰 预算最低</button>
+          <button class="seg-btn" data-sort="comfort">🛋️ 交通最舒适（无红眼）</button>
+          <button class="seg-btn" data-sort="scenery">📸 风景/雪景震撼度</button>
+        </div>
+      </div>
+      <div class="control-group">
+        <span class="control-label">筛选：</span>
+        <div class="filter-chips" id="filter-controls">
+          <button class="chip active" data-filter="all">全部 (10)</button>
+          <button class="chip" data-filter="snow">❄️ 本周末下雪</button>
+          <button class="chip" data-filter="sunny">☀️ 全程晴天</button>
+          <button class="chip" data-filter="sea">🌊 冬日看海</button>
+          <button class="chip" data-filter="no-redeye">✅ 仅看非红眼/短程</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 10 Destinations Grid -->
+  <main class="container main-content">
+    <div id="cards-grid" class="cards-grid">
+      <!-- Rendered dynamically by app.js -->
+    </div>
+  </main>
+
+  <!-- Excluded / Pitfall Section -->
+  <section class="container pitfall-section">
+    <div class="pitfall-card">
+      <h3>🚫 为什么这周末没推荐这些热门地？（实测排雷记录）</h3>
+      <div class="pitfall-grid">
+        <div class="pitfall-item">
+          <span class="pf-tag pf-rain">天气劝退</span>
+          <strong>黄山 / 厦门 / 泉州 / 潮汕 / 桂林 / 北海</strong>
+          <p>12月18–19日华南及黄山山区普遍预报小到中雨甚至冻雨，湿冷无晴天，体验打折。</p>
+        </div>
+        <div class="pitfall-item">
+          <span class="pf-tag pf-price">机票爆预算</span>
+          <strong>吉林·延吉（直飞 ¥2,012/人）</strong>
+          <p>12/18–21 东航直飞2人仅机票就 ¥4,024，剩不到 ¥1,000 不够3晚吃住。想吃延吉美食可在「长白山方案」乘高铁顺游。</p>
+        </div>
+        <div class="pitfall-item">
+          <span class="pf-tag pf-price">微超5K备选</span>
+          <strong>湖南·张家界（12/18–19 大雪）</strong>
+          <p>雪景绝美，但直飞含税 ¥2,070/人，高铁往返也需 ¥1,564/人（单程7h15m），加上天门山+武陵源门票索道，2人总计约 ¥5,200。</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Footer -->
+  <footer class="site-footer">
+    <div class="container">
+      <p>数据采集时间：2026年12月14日 · 机票报价来自 Google Flights（含机建燃油），高铁票价来自 Trip.com / 12306，天气来自中央气象台/中国天气网，实拍参考来自小红书及旅行者冬季真实摄影。</p>
+    </div>
+  </footer>
+
+  <!-- Interactive Route Planner & Budget Modal -->
+  <div id="detail-modal" class="modal-overlay hidden" role="dialog" aria-modal="true">
+    <div class="modal-container">
+      <button id="modal-close" class="modal-close" aria-label="关闭">✕</button>
+      <div id="modal-body" class="modal-body">
+        <!-- Populated dynamically by app.js -->
+      </div>
+    </div>
+  </div>
+
+  <!-- Photo Lightbox -->
+  <div id="lightbox" class="lightbox hidden">
+    <button id="lightbox-close" class="lightbox-close">✕</button>
+    <img id="lightbox-img" src="" alt="" />
+    <div id="lightbox-caption" class="lightbox-caption"></div>
+  </div>
+
+  <script src="data.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
