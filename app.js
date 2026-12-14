@@ -1,31 +1,44 @@
-// Interactive Trip Planner App (Shanghai Dec 18-21, 2026)
+// Interactive Apple-style Trip Planner with Real Amap (高德) Leaflet Maps
 
 let currentSort = 'smart';
 let currentFilter = 'all';
+let maxBudgetFilter = 5000;
+let compareIds = [];
+
+let heroMap = null;
+let routeMap = null;
+let routeMarkers = [];
+let routeLayerGroup = null;
+
 let activeModalDest = null;
-let activeDayIndex = 0;
+let activeDayIndex = 0; // 0..3 for Day 1..4, or -1 for All 4 Days overview
+let activeStopIdx = 0;
 let simState = {
   transportIdx: 0,
   hotelIdx: 0,
+  diningDelta: 0,
   addOptionalIdx: {}
 };
 
-// Initialize app
+let lightboxPhotos = [];
+let lightboxIdx = 0;
+
+// Amap (高德地图) Chinese Vector Tiles — 100% fast & accessible in Mainland China!
+const AMAP_TILE_URL = 'https://webrd0{s}.is.autonavi.com/appmaptile?lang=zh_cn&size=1&scale=1&style=8&x={x}&y={y}&z={z}';
+
 document.addEventListener('DOMContentLoaded', () => {
-  renderChinaRouteMap();
+  initHeroChinaMap();
   renderCards();
   bindControls();
   bindModalEvents();
 });
 
-// Compute default total for a destination (2 people, including 1x20kg checked bag!)
 function getDefaultTotal(d) {
   const t = d.transportOptions[0];
   const h = d.hotelOptions[0];
   return t.priceForTwo + t.baggageFeeForTwo + t.localTransferForTwo + h.priceForThreeNights + d.baseFoodAndTicketsForTwo;
 }
 
-// Compute smart score: balances Cost-Performance (budget margin under 5K) + Travel Comfort (no red-eye, short duration) + Weather/Scenery
 function getSmartScore(d) {
   const total = getDefaultTotal(d);
   const budgetScore = Math.max(0, Math.min(100, ((5200 - total) / 2200) * 100));
@@ -34,6 +47,7 @@ function getSmartScore(d) {
 
 function getFilteredAndSorted() {
   let list = DESTINATIONS.filter(d => {
+    if (getDefaultTotal(d) > maxBudgetFilter) return false;
     if (currentFilter === 'snow') return d.tags.includes('snow');
     if (currentFilter === 'sunny') return d.tags.includes('sunny');
     if (currentFilter === 'sea') return d.tags.includes('sea');
@@ -45,7 +59,6 @@ function getFilteredAndSorted() {
     if (currentSort === 'price') return getDefaultTotal(a) - getDefaultTotal(b);
     if (currentSort === 'comfort') return b.comfortScore - a.comfortScore || getDefaultTotal(a) - getDefaultTotal(b);
     if (currentSort === 'scenery') return b.sceneryScore - a.sceneryScore || b.comfortScore - a.comfortScore;
-    // 'smart' default: comfort + cost-performance (red-eye & long-train explicitly penalized to the back!)
     const penaltyA = a.isRedEyeOrLong ? -18 : 0;
     const penaltyB = b.isRedEyeOrLong ? -18 : 0;
     return (getSmartScore(b) + penaltyB) - (getSmartScore(a) + penaltyA);
@@ -54,157 +67,122 @@ function getFilteredAndSorted() {
   return list;
 }
 
-// Render Interactive SVG Route Map from Shanghai
-function renderChinaRouteMap() {
-  const container = document.getElementById('china-route-map');
+// 1. Real Interactive China Overview Map (Leaflet + Amap)
+function initHeroChinaMap() {
   const hoverBar = document.getElementById('map-hover-info');
+  heroMap = L.map('china-route-map', {
+    center: [37.5, 116.5],
+    zoom: 4,
+    scrollWheelZoom: false
+  });
 
-  // Normalized SVG coords (viewBox 0 0 560 320), Shanghai hub at (405, 222)
-  const hub = { x: 405, y: 222 };
+  L.tileLayer(AMAP_TILE_URL, {
+    subdomains: ['1', '2', '3', '4'],
+    attribution: '高德地图'
+  }).addTo(heroMap);
 
-  const arcs = DESTINATIONS.map(d => {
-    const mx = (hub.x + d.mapPos.x) / 2;
-    const my = (hub.y + d.mapPos.y) / 2 - 26;
-    const color = d.tags.includes('snow') ? '#007aff' : '#ff9500';
-    return `<path class="map-arc" data-id="${d.id}" d="M ${hub.x} ${hub.y} Q ${mx} ${my} ${d.mapPos.x} ${d.mapPos.y}" fill="none" stroke="${color}" stroke-width="1.8" stroke-dasharray="4 4" opacity="0.6" />`;
-  }).join('');
+  // Shanghai Origin Pin
+  const shIcon = L.divIcon({
+    className: '',
+    html: '<div class="city-pin hub">上海出发</div>',
+    iconSize: [78, 30],
+    iconAnchor: [39, 15]
+  });
+  L.marker(SHANGHAI_COORDS, { icon: shIcon, zIndexOffset: 500 }).addTo(heroMap);
 
-  const nodes = DESTINATIONS.map(d => {
-    const color = d.tags.includes('snow') ? '#007aff' : '#ff9500';
-    const labelOffsetX = d.mapPos.lx || 10;
-    const labelOffsetY = d.mapPos.ly || 4;
-    return `
-      <g class="map-node" data-id="${d.id}" style="cursor:pointer;">
-        <circle cx="${d.mapPos.x}" cy="${d.mapPos.y}" r="11" fill="${color}" opacity="0.18" />
-        <circle cx="${d.mapPos.x}" cy="${d.mapPos.y}" r="5.5" fill="${color}" stroke="#ffffff" stroke-width="2" />
-        <text x="${d.mapPos.x + labelOffsetX}" y="${d.mapPos.y + labelOffsetY}" font-size="11.5" font-weight="700" fill="#1e293b">${d.shortName}</text>
-      </g>
-    `;
-  }).join('');
+  // All 10 Destinations with real flight/HSR lines
+  DESTINATIONS.forEach(d => {
+    const c = DEST_COORDS[d.id].center;
+    const total = getDefaultTotal(d);
+    const isSnow = d.tags.includes('snow');
 
-  container.innerHTML = `
-    <svg viewBox="0 0 560 320" xmlns="http://www.w3.org/2000/svg">
-      <!-- Subtle geographic grid -->
-      <defs>
-        <pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse">
-          <path d="M 40 0 L 0 0 0 40" fill="none" stroke="#e2e8f0" stroke-width="0.6"/>
-        </pattern>
-      </defs>
-      <rect width="560" height="320" fill="url(#grid)" />
-      <!-- Subtle region labels -->
-      <text x="455" y="42" font-size="10" fill="#94a3b8" font-weight="600">东北冰雪区</text>
-      <text x="320" y="95" font-size="10" fill="#94a3b8" font-weight="600">京津冀 / 环渤海</text>
-      <text x="200" y="190" font-size="10" fill="#94a3b8" font-weight="600">中原 / 西北</text>
-      <text x="105" y="255" font-size="10" fill="#94a3b8" font-weight="600">川西高原</text>
-      ${arcs}
-      ${nodes}
-      <!-- Shanghai Hub -->
-      <g>
-        <circle cx="${hub.x}" cy="${hub.y}" r="14" fill="#ef4444" opacity="0.2" />
-        <circle cx="${hub.x}" cy="${hub.y}" r="6.5" fill="#ef4444" stroke="#ffffff" stroke-width="2" />
-        <text x="${hub.x + 11}" y="${hub.y + 4}" font-size="12" font-weight="800" fill="#dc2626">上海 (出发)</text>
-      </g>
-    </svg>
-  `;
+    L.polyline([SHANGHAI_COORDS, c], {
+      color: isSnow ? '#0071e3' : '#e67e22',
+      weight: 2,
+      opacity: 0.6,
+      dashArray: '6 6'
+    }).addTo(heroMap);
 
-  container.querySelectorAll('.map-node').forEach(node => {
-    const dest = DESTINATIONS.find(x => x.id === node.dataset.id);
-    node.addEventListener('mouseenter', () => {
-      const total = getDefaultTotal(dest);
-      hoverBar.innerHTML = `<strong>${dest.name}</strong> · ${dest.weatherSummary} · ${dest.transportOptions[0].shortLabel} · <strong style="color:#2563eb">2人全包约 ¥${total.toLocaleString()}</strong>（点击查看路线）`;
+    const icon = L.divIcon({
+      className: '',
+      html: `<div class="city-pin ${isSnow ? 'snow' : 'sun'}">${d.shortName} ¥${(total / 1000).toFixed(1)}k</div>`,
+      iconSize: [96, 30],
+      iconAnchor: [48, 15]
     });
-    node.addEventListener('click', () => openModal(dest.id));
+
+    const m = L.marker(c, { icon }).addTo(heroMap);
+    m.on('mouseover', () => {
+      hoverBar.innerHTML = `<strong>${d.name}</strong> &nbsp;·&nbsp; ${d.weatherSummary} &nbsp;·&nbsp; ${d.transportOptions[0].shortLabel} &nbsp;·&nbsp; <strong style="color:#0071e3">2人全包 ¥${total.toLocaleString()}</strong>`;
+    });
+    m.on('click', () => openModal(d.id));
   });
 }
 
-// Render 10 Destination Cards
+// 2. Render Destination Cards (Concise, Large Typography)
 function renderCards() {
   const grid = document.getElementById('cards-grid');
   const list = getFilteredAndSorted();
+  document.getElementById('result-count').textContent = `共 ${list.length} 个方案`;
 
   if (list.length === 0) {
-    grid.innerHTML = `<div style="grid-column:1/-1;text-align:center;padding:48px;color:#64748b;">当前筛选条件下暂无目的地，请切换筛选标签。</div>`;
+    grid.innerHTML = `<div style="grid-column:1/-1;text-align:center;padding:56px;color:#6e6e73;font-size:17px;">当前筛选条件下暂无方案，请放宽预算滑块或切换筛选标签。</div>`;
     return;
   }
 
   grid.innerHTML = list.map((d, index) => {
     const total = getDefaultTotal(d);
-    const pct = Math.min(100, Math.round((total / 5000) * 100));
-    const fillColor = total <= 3800 ? '#1d8348' : (total <= 4650 ? '#0071e3' : '#b25000');
     const comfortClass = d.comfortScore >= 85 ? 'comfort-good' : (d.comfortScore >= 70 ? 'comfort-mid' : 'comfort-warn');
     const t0 = d.transportOptions[0];
+    const inCompare = compareIds.includes(d.id);
 
     return `
       <article class="dest-card" data-id="${d.id}">
         <div class="card-gallery">
-          <span class="rank-badge ${index < 3 ? 'top3' : ''}">#${index + 1} 推荐</span>
+          <span class="rank-badge ${index < 3 ? 'top3' : ''}">#${index + 1}</span>
           <span class="comfort-badge ${comfortClass}">${d.comfortBadge}</span>
 
-          <div class="photo-main" onclick="openLightbox('${d.photos[0].url}', '${d.name} · ${d.photos[0].caption}')">
-            <img src="${d.photos[0].url}" alt="${d.name}" loading="lazy" onerror="this.src='https://placehold.co/800x500/e2e8f0/475569?text=${encodeURIComponent(d.name)}'" />
-            <span class="photo-source-tag">📷 ${d.photos[0].source}</span>
+          <div class="photo-main" onclick="openLightboxForDest('${d.id}', 0)">
+            <img src="${d.photos[0].url}" alt="${d.name}" loading="lazy" />
           </div>
-          <div class="photo-sub" onclick="openLightbox('${d.photos[1].url}', '${d.name} · ${d.photos[1].caption}')">
-            <img src="${d.photos[1].url}" alt="${d.photos[1].caption}" loading="lazy" onerror="this.src='https://placehold.co/400x250/e2e8f0/475569?text=${encodeURIComponent(d.shortName)}'" />
+          <div class="photo-sub" onclick="openLightboxForDest('${d.id}', 1)">
+            <img src="${d.photos[1].url}" alt="${d.photos[1].caption}" loading="lazy" />
           </div>
-          <div class="photo-sub" onclick="openLightbox('${d.photos[2].url}', '${d.name} · ${d.photos[2].caption}')">
-            <img src="${d.photos[2].url}" alt="${d.photos[2].caption}" loading="lazy" onerror="this.src='https://placehold.co/400x250/e2e8f0/475569?text=${encodeURIComponent(d.shortName)}'" />
+          <div class="photo-sub" onclick="openLightboxForDest('${d.id}', 2)">
+            <img src="${d.photos[2].url}" alt="${d.photos[2].caption}" loading="lazy" />
           </div>
         </div>
 
         <div class="card-body">
           <div class="card-title-row">
+            <h3>${d.name}</h3>
             <div>
-              <h3>${d.name}<span class="card-province">${d.province}</span></h3>
-            </div>
-            <div class="price-block">
-              <div class="price-total">¥${total.toLocaleString()}</div>
-              <div class="price-sub">2人全包（含1件20kg托运）</div>
+              <span class="price-total">¥${total.toLocaleString()}</span>
+              <span class="price-unit">/ 2人全包</span>
             </div>
           </div>
 
           <p class="card-tagline">${d.tagline}</p>
 
-          <!-- Budget Meter -->
-          <div class="budget-meter-wrap">
-            <div class="budget-meter-label">
-              <span>5K预算占用：${pct}%</span>
-              <span style="color:${fillColor};font-weight:700;">结余 ¥${(5000 - total).toLocaleString()}</span>
-            </div>
-            <div class="budget-bar">
-              <div class="budget-fill" style="width:${pct}%;background:${fillColor};"></div>
-            </div>
-          </div>
-
-          <!-- 4-Day Weather -->
           <div class="weather-strip">
             ${d.weather.map(w => `
               <div class="w-day">
-                <div class="w-date">${w.date}</div>
+                <div class="w-date">${w.date.replace('12/', '')}</div>
                 <div class="w-cond">${w.icon} ${w.cond}</div>
                 <div class="w-temp">${w.temp}</div>
               </div>
             `).join('')}
           </div>
 
-          <!-- Transport Snapshot -->
-          <div class="transport-box">
-            <div class="transport-line">
-              <span><strong>主推交通：</strong>${t0.name}</span>
-              <span><strong>${t0.duration}</strong></span>
-            </div>
-            <div class="transport-line">
-              <span style="color:#64748b;">${t0.schedule}</span>
-              <span style="color:#059669;font-weight:700;">${t0.baggageNote}</span>
-            </div>
+          <div class="transport-summary">
+            <div><strong>${t0.name}</strong>（${t0.duration}）</div>
+            <div>${t0.baggageNote}</div>
           </div>
 
           <div class="card-footer">
-            <div class="score-pills">
-              <span class="score-pill">舒适度 ${d.comfortScore}</span>
-              <span class="score-pill">风景 ${d.sceneryScore}</span>
-            </div>
-            <button class="btn-primary" onclick="openModal('${d.id}')">查看4天路线 & 预算试算 →</button>
+            <button class="btn-compare ${inCompare ? 'active' : ''}" onclick="toggleCompare('${d.id}')">
+              ${inCompare ? '✓ 已加入对比' : '+ 加入对比'}
+            </button>
+            <button class="btn-primary" onclick="openModal('${d.id}')">查看真实路线地图 →</button>
           </div>
         </div>
       </article>
@@ -212,7 +190,7 @@ function renderCards() {
   }).join('');
 }
 
-// Controls Binding
+// 3. Controls & Budget Slider Binding
 function bindControls() {
   document.querySelectorAll('#sort-controls .seg-btn').forEach(btn => {
     btn.addEventListener('click', () => {
@@ -231,47 +209,159 @@ function bindControls() {
       renderCards();
     });
   });
+
+  const slider = document.getElementById('budget-slider');
+  const sliderVal = document.getElementById('budget-slider-val');
+  slider.addEventListener('input', () => {
+    maxBudgetFilter = Number(slider.value);
+    sliderVal.textContent = `¥${maxBudgetFilter.toLocaleString()}`;
+    renderCards();
+  });
+
+  document.getElementById('btn-open-compare').addEventListener('click', openCompareModal);
+  document.getElementById('btn-clear-compare').addEventListener('click', () => {
+    compareIds = [];
+    updateCompareTray();
+    renderCards();
+  });
 }
 
-// Modal & Interactive Route Planner
+// 4. Side-by-Side Comparison Interactivity
+function toggleCompare(id) {
+  if (compareIds.includes(id)) {
+    compareIds = compareIds.filter(x => x !== id);
+  } else {
+    if (compareIds.length >= 3) {
+      compareIds.shift();
+    }
+    compareIds.push(id);
+  }
+  updateCompareTray();
+  renderCards();
+}
+
+function updateCompareTray() {
+  const tray = document.getElementById('compare-tray');
+  const chips = document.getElementById('compare-chips');
+  if (compareIds.length === 0) {
+    tray.classList.add('hidden');
+    return;
+  }
+  tray.classList.remove('hidden');
+  chips.innerHTML = compareIds.map(id => {
+    const d = DESTINATIONS.find(x => x.id === id);
+    return `<span class="compare-pill">${d.shortName} · ¥${getDefaultTotal(d).toLocaleString()}</span>`;
+  }).join('');
+}
+
+function openCompareModal() {
+  if (compareIds.length < 2) {
+    alert('请至少选择 2 个方案进行对比（最多可选 3 个）');
+    return;
+  }
+  const list = compareIds.map(id => DESTINATIONS.find(x => x.id === id));
+  const body = document.getElementById('compare-body');
+  body.innerHTML = `
+    <h2 style="font-size:28px;font-weight:700;letter-spacing:-0.03em;">方案横向对比（2人 · 4天3晚）</h2>
+    <table class="compare-table">
+      <thead>
+        <tr>
+          <th>对比维度</th>
+          ${list.map(d => `<th style="color:#1d1d1f;font-size:20px;">${d.name}</th>`).join('')}
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <th>2人全包总价</th>
+          ${list.map(d => `<td style="font-size:22px;font-weight:700;color:#0071e3;">¥${getDefaultTotal(d).toLocaleString()}</td>`).join('')}
+        </tr>
+        <tr>
+          <th>12/18–21 天气</th>
+          ${list.map(d => `<td>${d.weatherSummary}</td>`).join('')}
+        </tr>
+        <tr>
+          <th>主推交通</th>
+          ${list.map(d => `<td><strong>${d.transportOptions[0].name}</strong><br/>${d.transportOptions[0].schedule}</td>`).join('')}
+        </tr>
+        <tr>
+          <th>托运行李说明</th>
+          ${list.map(d => `<td>${d.transportOptions[0].baggageNote}</td>`).join('')}
+        </tr>
+        <tr>
+          <th>出行舒适度</th>
+          ${list.map(d => `<td>${d.comfortBadge}（${d.comfortScore}分）</td>`).join('')}
+        </tr>
+        <tr>
+          <th>核心亮点</th>
+          ${list.map(d => `<td>${d.tagline}</td>`).join('')}
+        </tr>
+        <tr>
+          <th>操作</th>
+          ${list.map(d => `<td><button class="btn-primary" onclick="closeCompareModal();openModal('${d.id}')">看详细路线地图</button></td>`).join('')}
+        </tr>
+      </tbody>
+    </table>
+  `;
+  document.getElementById('compare-modal').classList.remove('hidden');
+  document.body.style.overflow = 'hidden';
+}
+
+function closeCompareModal() {
+  document.getElementById('compare-modal').classList.add('hidden');
+  document.body.style.overflow = '';
+}
+
+// 5. Destination Sheet Modal with Real Interactive Amap Route Map
 function openModal(destId) {
   activeModalDest = DESTINATIONS.find(d => d.id === destId);
   if (!activeModalDest) return;
   activeDayIndex = 0;
-  simState = { transportIdx: 0, hotelIdx: 0, addOptionalIdx: {} };
-  renderModalContent();
+  activeStopIdx = 0;
+  simState = { transportIdx: 0, hotelIdx: 0, diningDelta: 0, addOptionalIdx: {} };
+
+  if (routeMap) {
+    routeMap.remove();
+    routeMap = null;
+  }
+
+  renderModalShell();
   document.getElementById('detail-modal').classList.remove('hidden');
   document.body.style.overflow = 'hidden';
+
+  // Initialize Leaflet map after modal is visible in DOM
+  setTimeout(() => {
+    initDestinationRouteMap();
+    updateRouteMapLayer();
+  }, 60);
 }
 
 function closeModal() {
   document.getElementById('detail-modal').classList.add('hidden');
   document.body.style.overflow = '';
+  if (routeMap) {
+    routeMap.remove();
+    routeMap = null;
+  }
 }
 
-function renderModalContent() {
+function calcGrandTotal() {
   const d = activeModalDest;
-  const body = document.getElementById('modal-body');
-
   const t = d.transportOptions[simState.transportIdx];
   const h = d.hotelOptions[simState.hotelIdx];
   const optionalExtra = (d.optionalAddons || []).reduce((acc, item, idx) => acc + (simState.addOptionalIdx[idx] ? item.priceForTwo : 0), 0);
-  const grandTotal = t.priceForTwo + t.baggageFeeForTwo + t.localTransferForTwo + h.priceForThreeNights + d.baseFoodAndTicketsForTwo + optionalExtra;
-  const diff = 5000 - grandTotal;
-  const statusClass = diff >= 400 ? 'bb-ok' : (diff >= 0 ? 'bb-tight' : 'bb-over');
-  const statusText = diff >= 0
-    ? `✅ 符合 5K 预算要求！还剩 ¥${diff.toLocaleString()} 机动资金`
-    : `⚠️ 超出 5K 预算 ¥${Math.abs(diff).toLocaleString()}，建议切回更经济的交通/住宿选项`;
+  return t.priceForTwo + t.baggageFeeForTwo + t.localTransferForTwo + h.priceForThreeNights + d.baseFoodAndTicketsForTwo + simState.diningDelta + optionalExtra;
+}
 
-  const day = d.itinerary[activeDayIndex];
+function renderModalShell() {
+  const d = activeModalDest;
+  const body = document.getElementById('modal-body');
 
   body.innerHTML = `
-    <!-- Top 3 Real Photos -->
     <div class="modal-hero-photos">
-      ${d.photos.map(p => `
-        <div class="modal-hero-photo" onclick="openLightbox('${p.url}', '${d.name} · ${p.caption}')">
+      ${d.photos.map((p, idx) => `
+        <div class="modal-hero-photo" onclick="openLightboxForDest('${d.id}', ${idx})">
           <img src="${p.url}" alt="${p.caption}" />
-          <div class="modal-hero-caption">📷 ${p.caption}（${p.source}）</div>
+          <div class="modal-hero-caption">${p.caption}</div>
         </div>
       `).join('')}
     </div>
@@ -279,169 +369,381 @@ function renderModalContent() {
     <div class="modal-content-inner">
       <div class="modal-header-bar">
         <div>
-          <h2>${d.name} · 4天3晚交互路线规划</h2>
-          <p style="color:#64748b;font-size:13.5px;margin-top:4px;">${d.weatherSummary} · 穿衣建议：${d.packingTip}</p>
+          <h2>${d.name} · 4天3晚路线规划</h2>
+          <p class="modal-subtitle">${d.weatherSummary} · ${d.packingTip}</p>
         </div>
         <div style="text-align:right;">
-          <div style="font-size:12px;color:#64748b;">当前试算 2人全包总价</div>
-          <div style="font-size:28px;font-weight:700;letter-spacing:-0.03em;color:${diff >= 0 ? '#1d1d1f' : '#d70015'};">¥${grandTotal.toLocaleString()}</div>
+          <div style="font-size:14px;color:#6e6e73;">当前试算（2人全包含托运）</div>
+          <div id="modal-live-price" class="modal-price-big"></div>
         </div>
       </div>
 
+      <!-- Real Interactive Amap Route Map -->
+      <div class="modal-map-section">
+        <div class="modal-map-header">
+          <span class="section-heading">真实交互路线地图（可缩放 / 点击序号联动行程）</span>
+          <div id="modal-day-tabs" class="day-tabs"></div>
+        </div>
+        <div id="dest-route-map" class="real-route-map"></div>
+      </div>
+
+      <!-- Bottom Workspace: Interactive Stops + Interactive Budget Simulator -->
       <div class="modal-grid">
-        <!-- Left: Interactive Day-by-Day Route Planner -->
-        <div class="planner-panel">
-          <div class="panel-title">
-            <span>🗺️ 每日出行路线（点击切换日期）</span>
-            <span style="font-size:12px;color:#64748b;font-weight:500;">${day.weatherBadge}</span>
-          </div>
-
-          <div class="day-tabs">
-            ${d.itinerary.map((it, idx) => `
-              <button class="day-tab ${idx === activeDayIndex ? 'active' : ''}" onclick="switchDay(${idx})">
-                Day ${idx + 1} · ${it.dateShort}
-              </button>
-            `).join('')}
-          </div>
-
-          <div style="font-size:13px;font-weight:700;color:#1e293b;margin-bottom:10px;">
-            📍 ${day.theme}
-          </div>
-
-          <div class="route-timeline">
-            ${day.stops.map((s, idx) => `
-              <div class="route-stop">
-                <div class="stop-top">
-                  <span class="stop-time">${s.time}</span>
-                  <span class="stop-cost">${s.cost}</span>
-                </div>
-                <div class="stop-title">${s.title}</div>
-                <div class="stop-desc">${s.desc}</div>
-              </div>
-              ${idx < day.stops.length - 1 && s.transitToNext ? `<div class="stop-transit">↓ ${s.transitToNext}</div>` : ''}
-            `).join('')}
-          </div>
-
-          <div class="xhs-tips-box">
-            <h4>📕 小红书 12月真实避坑 & 机位贴士</h4>
-            <ul>
-              ${d.xhsTips.map(tip => `<li>${tip}</li>`).join('')}
-            </ul>
-          </div>
-        </div>
-
-        <!-- Right: Interactive 2-Person Budget Simulator -->
-        <div class="budget-panel">
-          <div class="panel-title">
-            <span>🧮 2人实时预算试算器（含托运）</span>
-          </div>
-
-          <div class="sim-group">
-            <span class="sim-label">1. 选择往返大交通（含 1 件 20kg 托运行李）</span>
-            <div class="sim-options">
-              ${d.transportOptions.map((opt, idx) => `
-                <button class="sim-opt ${idx === simState.transportIdx ? 'selected' : ''}" onclick="selectTransport(${idx})">
-                  <div>
-                    <div style="font-weight:700;">${opt.name}</div>
-                    <div style="font-size:11.5px;color:#64748b;">${opt.schedule} · ${opt.baggageNote}</div>
-                  </div>
-                  <div class="sim-opt-price">¥${(opt.priceForTwo + opt.baggageFeeForTwo).toLocaleString()}</div>
-                </button>
-              `).join('')}
-            </div>
-          </div>
-
-          <div class="sim-group">
-            <span class="sim-label">2. 选择 3晚住宿档次（1间双床/大床房）</span>
-            <div class="sim-options">
-              ${d.hotelOptions.map((opt, idx) => `
-                <button class="sim-opt ${idx === simState.hotelIdx ? 'selected' : ''}" onclick="selectHotel(${idx})">
-                  <div>
-                    <div style="font-weight:700;">${opt.name}</div>
-                    <div style="font-size:11.5px;color:#64748b;">${opt.area}</div>
-                  </div>
-                  <div class="sim-opt-price">¥${opt.priceForThreeNights.toLocaleString()}</div>
-                </button>
-              `).join('')}
-            </div>
-          </div>
-
-          ${(d.optionalAddons && d.optionalAddons.length) ? `
-            <div class="sim-group">
-              <span class="sim-label">3. 可选加购体验（2人）</span>
-              <div class="sim-options">
-                ${d.optionalAddons.map((ad, idx) => `
-                  <label class="sim-toggle">
-                    <span>
-                      <input type="checkbox" ${simState.addOptionalIdx[idx] ? 'checked' : ''} onchange="toggleAddon(${idx})" style="margin-right:6px;" />
-                      ${ad.name}
-                    </span>
-                    <strong style="color:#2563eb;">+¥${ad.priceForTwo}</strong>
-                  </label>
-                `).join('')}
-              </div>
-            </div>
-          ` : ''}
-
-          <div class="budget-breakdown-list">
-            <div class="bb-row"><span>2人往返机票/高铁</span><span>¥${t.priceForTwo.toLocaleString()}</span></div>
-            <div class="bb-row"><span>托运行李额（至少1件20kg）</span><span>${t.baggageFeeForTwo === 0 ? '¥0（票价已含）' : '¥' + t.baggageFeeForTwo}</span></div>
-            ${t.localTransferForTwo > 0 ? `<div class="bb-row"><span>城际接驳高铁/大巴（2人）</span><span>¥${t.localTransferForTwo}</span></div>` : ''}
-            <div class="bb-row"><span>3晚酒店住宿（1间房）</span><span>¥${h.priceForThreeNights.toLocaleString()}</span></div>
-            <div class="bb-row"><span>4天餐饮 + 门票 + 市内交通</span><span>¥${d.baseFoodAndTicketsForTwo.toLocaleString()}</span></div>
-            ${optionalExtra > 0 ? `<div class="bb-row"><span>已选加购体验</span><span>¥${optionalExtra}</span></div>` : ''}
-            <div class="bb-row"><span>2人总计</span><span>¥${grandTotal.toLocaleString()}</span></div>
-          </div>
-
-          <div class="bb-status ${statusClass}">${statusText}</div>
-        </div>
+        <div id="modal-stops-panel" class="planner-panel"></div>
+        <div id="modal-budget-panel" class="budget-panel"></div>
       </div>
+    </div>
+  `;
+
+  renderDayTabs();
+  renderStopsPanel();
+  renderBudgetPanel();
+}
+
+function renderDayTabs() {
+  const d = activeModalDest;
+  const tabs = document.getElementById('modal-day-tabs');
+  tabs.innerHTML = `
+    ${d.itinerary.map((it, idx) => `
+      <button class="day-tab ${idx === activeDayIndex ? 'active' : ''}" onclick="switchDay(${idx})">
+        Day ${idx + 1}
+      </button>
+    `).join('')}
+    <button class="day-tab ${activeDayIndex === -1 ? 'active' : ''}" onclick="switchDay(-1)">
+      4天全览
+    </button>
+  `;
+}
+
+function renderStopsPanel() {
+  const d = activeModalDest;
+  const panel = document.getElementById('modal-stops-panel');
+
+  if (activeDayIndex === -1) {
+    panel.innerHTML = `
+      <div class="day-theme-title"><span>4天行程全览（点击任意一天查看详细接驳）</span></div>
+      <div class="route-timeline">
+        ${d.itinerary.map((day, dIdx) => `
+          <div class="route-stop" onclick="switchDay(${dIdx})">
+            <div class="stop-top">
+              <span class="stop-badge-num"><span class="stop-circle">D${dIdx + 1}</span> ${day.dateShort}</span>
+              <span class="stop-cost">${day.weatherBadge}</span>
+            </div>
+            <div class="stop-title">${day.theme}</div>
+            <div class="stop-desc">${day.stops.map(s => s.title).join(' → ')}</div>
+          </div>
+        `).join('')}
+      </div>
+      <div class="xhs-tips-box">
+        <h4>12月实测避坑与出片贴士</h4>
+        <ul>${d.xhsTips.map(tip => `<li>${tip}</li>`).join('')}</ul>
+      </div>
+    `;
+    return;
+  }
+
+  const day = d.itinerary[activeDayIndex];
+  panel.innerHTML = `
+    <div class="day-theme-title">
+      <span>${day.dateShort} · ${day.theme}</span>
+      <span style="font-size:14.5px;color:#0071e3;">${day.weatherBadge}</span>
+    </div>
+    <div class="route-timeline">
+      ${day.stops.map((s, idx) => `
+        <div class="route-stop ${idx === activeStopIdx ? 'active' : ''}" id="stop-card-${idx}" onclick="focusStop(${idx})">
+          <div class="stop-top">
+            <span class="stop-badge-num"><span class="stop-circle">${idx + 1}</span> ${s.time}</span>
+            <span class="stop-cost">${s.cost}</span>
+          </div>
+          <div class="stop-title">${s.title}</div>
+          <div class="stop-desc">${s.desc}</div>
+        </div>
+        ${idx < day.stops.length - 1 && s.transitToNext ? `<div class="stop-transit">↓ ${s.transitToNext}</div>` : ''}
+      `).join('')}
+    </div>
+    <div class="xhs-tips-box">
+      <h4>12月实测避坑与出片贴士</h4>
+      <ul>${d.xhsTips.map(tip => `<li>${tip}</li>`).join('')}</ul>
     </div>
   `;
 }
 
+function renderBudgetPanel() {
+  const d = activeModalDest;
+  const t = d.transportOptions[simState.transportIdx];
+  const h = d.hotelOptions[simState.hotelIdx];
+  const optionalExtra = (d.optionalAddons || []).reduce((acc, item, idx) => acc + (simState.addOptionalIdx[idx] ? item.priceForTwo : 0), 0);
+  const grandTotal = calcGrandTotal();
+  const diff = 5000 - grandTotal;
+
+  const livePriceEl = document.getElementById('modal-live-price');
+  livePriceEl.textContent = `¥${grandTotal.toLocaleString()}`;
+  livePriceEl.style.color = diff >= 0 ? '#1d1d1f' : '#d70015';
+
+  const statusClass = diff >= 400 ? 'bb-ok' : (diff >= 0 ? 'bb-tight' : 'bb-over');
+  const statusText = diff >= 0
+    ? `符合 5K 预算，结余 ¥${diff.toLocaleString()}`
+    : `超出 5K 预算 ¥${Math.abs(diff).toLocaleString()}，可切回更经济选项`;
+
+  const panel = document.getElementById('modal-budget-panel');
+  panel.innerHTML = `
+    <div class="day-theme-title"><span>2人实时预算试算器</span></div>
+
+    <div class="sim-group">
+      <span class="sim-label">1. 往返交通（已含 1 件 20kg 托运行李）</span>
+      <div class="sim-options">
+        ${d.transportOptions.map((opt, idx) => `
+          <button class="sim-opt ${idx === simState.transportIdx ? 'selected' : ''}" onclick="selectTransport(${idx})">
+            <div>
+              <div style="font-weight:600;">${opt.name}</div>
+              <div class="sim-opt-sub">${opt.schedule}</div>
+            </div>
+            <div class="sim-opt-price">¥${(opt.priceForTwo + opt.baggageFeeForTwo).toLocaleString()}</div>
+          </button>
+        `).join('')}
+      </div>
+    </div>
+
+    <div class="sim-group">
+      <span class="sim-label">2. 3晚住宿标准（1间房）</span>
+      <div class="sim-options">
+        ${d.hotelOptions.map((opt, idx) => `
+          <button class="sim-opt ${idx === simState.hotelIdx ? 'selected' : ''}" onclick="selectHotel(${idx})">
+            <div>
+              <div style="font-weight:600;">${opt.name}</div>
+              <div class="sim-opt-sub">${opt.area}</div>
+            </div>
+            <div class="sim-opt-price">¥${opt.priceForThreeNights.toLocaleString()}</div>
+          </button>
+        `).join('')}
+      </div>
+    </div>
+
+    <div class="sim-group">
+      <span class="sim-label">3. 餐饮消费档位（2人4天）</span>
+      <div class="dining-segmented">
+        <button class="dining-btn ${simState.diningDelta === -200 ? 'selected' : ''}" onclick="selectDining(-200)">省钱小吃<br/>-¥200</button>
+        <button class="dining-btn ${simState.diningDelta === 0 ? 'selected' : ''}" onclick="selectDining(0)">舒适地道<br/>标准</button>
+        <button class="dining-btn ${simState.diningDelta === 300 ? 'selected' : ''}" onclick="selectDining(300)">大餐升级<br/>+¥300</button>
+      </div>
+    </div>
+
+    ${(d.optionalAddons && d.optionalAddons.length) ? `
+      <div class="sim-group">
+        <span class="sim-label">4. 可选加购体验（2人）</span>
+        <div class="sim-options">
+          ${d.optionalAddons.map((ad, idx) => `
+            <label class="sim-toggle">
+              <span>
+                <input type="checkbox" ${simState.addOptionalIdx[idx] ? 'checked' : ''} onchange="toggleAddon(${idx})" style="margin-right:8px;transform:scale(1.15);" />
+                ${ad.name}
+              </span>
+              <strong style="color:#0071e3;">+¥${ad.priceForTwo}</strong>
+            </label>
+          `).join('')}
+        </div>
+      </div>
+    ` : ''}
+
+    <div class="budget-breakdown-list">
+      <div class="bb-row"><span>往返大交通（2人）</span><span>¥${t.priceForTwo.toLocaleString()}</span></div>
+      <div class="bb-row"><span>20kg 托运行李</span><span>${t.baggageFeeForTwo === 0 ? '¥0（已含）' : '¥' + t.baggageFeeForTwo}</span></div>
+      ${t.localTransferForTwo > 0 ? `<div class="bb-row"><span>城际接驳高铁/大巴</span><span>¥${t.localTransferForTwo}</span></div>` : ''}
+      <div class="bb-row"><span>3晚住宿（1间）</span><span>¥${h.priceForThreeNights.toLocaleString()}</span></div>
+      <div class="bb-row"><span>吃喝 + 门票 + 市内交通</span><span>¥${(d.baseFoodAndTicketsForTwo + simState.diningDelta).toLocaleString()}</span></div>
+      ${optionalExtra > 0 ? `<div class="bb-row"><span>加购体验</span><span>¥${optionalExtra}</span></div>` : ''}
+      <div class="bb-row"><span>2人总计</span><span>¥${grandTotal.toLocaleString()}</span></div>
+    </div>
+
+    <div class="bb-status ${statusClass}">${statusText}</div>
+  `;
+}
+
+// 6. Initialize & Update Real Leaflet + Amap Route Map
+function initDestinationRouteMap() {
+  const c = DEST_COORDS[activeModalDest.id].center;
+  routeMap = L.map('dest-route-map', {
+    center: c,
+    zoom: 12
+  });
+  L.tileLayer(AMAP_TILE_URL, {
+    subdomains: ['1', '2', '3', '4'],
+    attribution: '高德地图'
+  }).addTo(routeMap);
+  routeLayerGroup = L.layerGroup().addTo(routeMap);
+}
+
+function updateRouteMapLayer() {
+  if (!routeMap || !routeLayerGroup) return;
+  routeLayerGroup.clearLayers();
+  routeMarkers = [];
+
+  const destCoordData = DEST_COORDS[activeModalDest.id];
+  const dayColors = ['#0071e3', '#34c759', '#ff9500', '#af52de'];
+
+  if (activeDayIndex === -1) {
+    // Plot all 4 days with distinct colors
+    const allPts = [];
+    activeModalDest.itinerary.forEach((day, dIdx) => {
+      const coords = destCoordData.stops[dIdx] || [];
+      if (coords.length > 1) {
+        L.polyline(coords, { color: dayColors[dIdx], weight: 4, opacity: 0.85 }).addTo(routeLayerGroup);
+      }
+      coords.forEach((pt, sIdx) => {
+        allPts.push(pt);
+        const stop = day.stops[sIdx];
+        if (!stop) return;
+        const pin = L.divIcon({
+          className: '',
+          html: `<div class="num-pin" style="background:${dayColors[dIdx]}">D${dIdx + 1}</div>`,
+          iconSize: [30, 30],
+          iconAnchor: [15, 15]
+        });
+        L.marker(pt, { icon: pin })
+          .bindPopup(`<div style="font-size:14.5px;line-height:1.5;"><strong>Day ${dIdx + 1} · ${stop.title}</strong><br/>${stop.time} · ${stop.cost}</div>`)
+          .addTo(routeLayerGroup);
+      });
+    });
+    if (allPts.length) routeMap.fitBounds(L.latLngBounds(allPts), { padding: [45, 45], maxZoom: 13 });
+    return;
+  }
+
+  // Single day route with numbered markers + animated dashed/solid polyline
+  const day = activeModalDest.itinerary[activeDayIndex];
+  const coords = destCoordData.stops[activeDayIndex] || [];
+
+  if (coords.length > 1) {
+    L.polyline(coords, {
+      color: '#0071e3',
+      weight: 4.5,
+      opacity: 0.88
+    }).addTo(routeLayerGroup);
+  }
+
+  coords.forEach((pt, idx) => {
+    const stop = day.stops[idx];
+    if (!stop) return;
+    const pin = L.divIcon({
+      className: '',
+      html: `<div class="num-pin">${idx + 1}</div>`,
+      iconSize: [30, 30],
+      iconAnchor: [15, 15]
+    });
+    const marker = L.marker(pt, { icon: pin })
+      .bindPopup(`<div style="font-size:15px;line-height:1.5;"><strong>${idx + 1}. ${stop.title}</strong><br/><span style="color:#0071e3;font-weight:600;">${stop.time}</span> · ${stop.cost}<br/><span style="color:#515154;">${stop.desc}</span></div>`)
+      .addTo(routeLayerGroup);
+
+    marker.on('click', () => {
+      activeStopIdx = idx;
+      highlightStopCard(idx);
+    });
+    routeMarkers.push(marker);
+  });
+
+  if (coords.length === 1) {
+    routeMap.setView(coords[0], 13);
+  } else if (coords.length > 1) {
+    routeMap.fitBounds(L.latLngBounds(coords), { padding: [50, 50], maxZoom: 14 });
+  }
+}
+
 function switchDay(idx) {
   activeDayIndex = idx;
-  renderModalContent();
+  activeStopIdx = 0;
+  renderDayTabs();
+  renderStopsPanel();
+  updateRouteMapLayer();
+}
+
+function focusStop(idx) {
+  activeStopIdx = idx;
+  highlightStopCard(idx);
+  const coords = DEST_COORDS[activeModalDest.id].stops[activeDayIndex] || [];
+  if (coords[idx] && routeMap) {
+    routeMap.flyTo(coords[idx], 14, { duration: 0.6 });
+    if (routeMarkers[idx]) routeMarkers[idx].openPopup();
+  }
+}
+
+function highlightStopCard(idx) {
+  document.querySelectorAll('.route-stop').forEach(el => el.classList.remove('active'));
+  const target = document.getElementById(`stop-card-${idx}`);
+  if (target) {
+    target.classList.add('active');
+    target.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }
 }
 
 function selectTransport(idx) {
   simState.transportIdx = idx;
-  renderModalContent();
+  renderBudgetPanel();
 }
 
 function selectHotel(idx) {
   simState.hotelIdx = idx;
-  renderModalContent();
+  renderBudgetPanel();
+}
+
+function selectDining(delta) {
+  simState.diningDelta = delta;
+  renderBudgetPanel();
 }
 
 function toggleAddon(idx) {
   simState.addOptionalIdx[idx] = !simState.addOptionalIdx[idx];
-  renderModalContent();
+  renderBudgetPanel();
 }
 
-// Lightbox
-function openLightbox(url, caption) {
-  document.getElementById('lightbox-img').src = url;
-  document.getElementById('lightbox-caption').textContent = caption;
+// 7. Interactive Lightbox with Prev / Next
+function openLightboxForDest(destId, photoIdx) {
+  const d = DESTINATIONS.find(x => x.id === destId);
+  if (!d) return;
+  lightboxPhotos = d.photos.map(p => ({ url: p.url, caption: `${d.name} · ${p.caption}` }));
+  lightboxIdx = photoIdx;
+  showLightboxPhoto();
   document.getElementById('lightbox').classList.remove('hidden');
+}
+
+function showLightboxPhoto() {
+  const p = lightboxPhotos[lightboxIdx];
+  document.getElementById('lightbox-img').src = p.url;
+  document.getElementById('lightbox-caption').textContent = `${p.caption}  (${lightboxIdx + 1} / ${lightboxPhotos.length})`;
+}
+
+function stepLightbox(dir) {
+  if (!lightboxPhotos.length) return;
+  lightboxIdx = (lightboxIdx + dir + lightboxPhotos.length) % lightboxPhotos.length;
+  showLightboxPhoto();
 }
 
 function bindModalEvents() {
   document.getElementById('modal-close').addEventListener('click', closeModal);
-  document.getElementById('detail-modal').addEventListener('click', (e) => {
+  document.getElementById('detail-modal').addEventListener('click', e => {
     if (e.target.id === 'detail-modal') closeModal();
   });
+
+  document.getElementById('compare-close').addEventListener('click', closeCompareModal);
+  document.getElementById('compare-modal').addEventListener('click', e => {
+    if (e.target.id === 'compare-modal') closeCompareModal();
+  });
+
   document.getElementById('lightbox-close').addEventListener('click', () => {
     document.getElementById('lightbox').classList.add('hidden');
   });
-  document.getElementById('lightbox').addEventListener('click', (e) => {
+  document.getElementById('lightbox-prev').addEventListener('click', e => { e.stopPropagation(); stepLightbox(-1); });
+  document.getElementById('lightbox-next').addEventListener('click', e => { e.stopPropagation(); stepLightbox(1); });
+  document.getElementById('lightbox').addEventListener('click', e => {
     if (e.target.id === 'lightbox') document.getElementById('lightbox').classList.add('hidden');
   });
-  document.addEventListener('keydown', (e) => {
+
+  document.addEventListener('keydown', e => {
     if (e.key === 'Escape') {
       closeModal();
+      closeCompareModal();
       document.getElementById('lightbox').classList.add('hidden');
+    } else if (!document.getElementById('lightbox').classList.contains('hidden')) {
+      if (e.key === 'ArrowLeft') stepLightbox(-1);
+      if (e.key === 'ArrowRight') stepLightbox(1);
     }
   });
 }
