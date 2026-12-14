@@ -143,6 +143,83 @@ body {
   line-height: 1.6;
 }
 
+/* Scope Switcher (Domestic 30 vs Overseas 20) */
+.scope-switcher {
+  display: inline-flex;
+  gap: 4px;
+  background: #e8e8ed;
+  padding: 5px;
+  border-radius: var(--radius-pill);
+  margin-top: 22px;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+
+.scope-btn {
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 15.5px;
+  font-weight: 600;
+  padding: 10px 22px;
+  border-radius: var(--radius-pill);
+  cursor: pointer;
+  transition: all 0.2s var(--ease);
+}
+
+.scope-btn:hover { color: var(--text); }
+
+.scope-btn.active {
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.09);
+}
+
+/* Concise Visa-Free Guide Banner */
+.visa-guide-banner {
+  background: var(--bg);
+  border-radius: var(--radius-md);
+  padding: 20px 24px;
+  margin-bottom: 24px;
+  border: 1px solid var(--border);
+}
+
+.visa-guide-banner.hidden { display: none; }
+
+.visa-guide-title {
+  font-size: 17px;
+  font-weight: 700;
+  color: var(--text);
+  margin-bottom: 12px;
+}
+
+.visa-guide-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 16px;
+  font-size: 14.5px;
+  color: var(--text-secondary);
+  line-height: 1.55;
+}
+
+.visa-guide-grid strong { color: var(--text); }
+
+.compare-note-box {
+  background: var(--blue-soft);
+  color: var(--text);
+  border-radius: 12px;
+  padding: 12px 15px;
+  font-size: 14px;
+  line-height: 1.5;
+  margin-bottom: 18px;
+}
+
+.compare-note-box strong { color: var(--blue); }
+
+@media (max-width: 960px) {
+  .visa-guide-grid { grid-template-columns: 1fr; }
+}
+
 /* Real Interactive China Map Shell */
 .hero-map-shell {
   border-radius: var(--radius-lg);

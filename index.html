@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>上海出发 · 冬日 10 城精选</title>
+  <title>上海出发 · 50 城冬日精选（国内30城 + 白本免签20城）</title>
   <link rel="stylesheet" href="vendor/leaflet.css" />
   <link rel="stylesheet" href="styles.css" />
 </head>
@@ -13,12 +13,12 @@
     <div class="container header-inner">
       <div class="brand">
         <span class="brand-mark">❄</span>
-        <span class="brand-title">上海冬日出行 · 12.18–12.21</span>
+        <span class="brand-title">上海冬日出行 · 50 城精选</span>
       </div>
       <div class="header-meta">
-        <span>2人总预算 ≤ ¥5,000（含托运）</span>
+        <span>12.18–12.21 · 国内高铁vs机票对比</span>
         <span class="meta-sep">·</span>
-        <span>实查晴天 / 下雪</span>
+        <span>白本中国护照免签20城</span>
       </div>
     </div>
   </header>
@@ -28,8 +28,25 @@
     <div class="container">
       <div class="hero-copy">
         <p class="hero-eyebrow">2026年12月18日（周五）出发 · 12月21日（周一）返沪</p>
-        <h1>10 座冬日高性价比之城。<br /><span>每一程，都有真实地图与精准报价。</span></h1>
-        <p class="hero-lead">已剔除本周末降雨地与超预算线路，按「性价比 + 出行舒适度」排序，红眼与长车程自动排后。</p>
+        <h1>50 座冬日精选之城。<br /><span>国内 30 城高铁比价，境外 20 城白本免签。</span></h1>
+        <p class="hero-lead">每城均配真实高德交互路线地图、20kg托运行李预算与对应天气实拍。按「性价比 + 出行舒适度」排序，红眼与长车程自动排后。</p>
+
+        <!-- Primary Scope Switcher: Domestic 30 vs Overseas Visa-Free 20 -->
+        <div class="scope-switcher" id="scope-controls">
+          <button class="scope-btn active" data-scope="domestic">🇨🇳 国内精选（30城 · 均≤5K）</button>
+          <button class="scope-btn" data-scope="overseas">🛂 白本护照免签/落地签（20城）</button>
+          <button class="scope-btn" data-scope="all">🌍 全部 50 城</button>
+        </div>
+      </div>
+
+      <!-- Concise Chinese Passport Visa-Free Guide Banner (shown on Overseas tab) -->
+      <div id="visa-guide-banner" class="visa-guide-banner hidden">
+        <div class="visa-guide-title">🛂 中国白本护照（无任何签证）说走就走 3 步通关指南</div>
+        <div class="visa-guide-grid">
+          <div><strong>1. 护照要求</strong>：有效期需大于 6 个月，空白页 ≥ 2 页，无需提前跑使馆。</div>
+          <div><strong>2. 入境必备</strong>：打印或手机保存英文往返机票单 + 酒店预订单（东南亚抽查备少量现金）。</div>
+          <div><strong>3. 线上入境卡</strong>：马来西亚填 MDAC、新加坡填 SGAC、马代填 IMUGA（出发前 3 天免费在线填）；落地签带 2 寸白底照。</div>
+        </div>
       </div>
 
       <!-- Real Interactive Amap China Route Overview -->
@@ -55,6 +72,7 @@
 
         <div class="filter-chips" id="filter-controls">
           <button class="chip active" data-filter="all">全部</button>
+          <button class="chip" data-filter="under5k">≤ ¥5,000</button>
           <button class="chip" data-filter="snow">下雪</button>
           <button class="chip" data-filter="sunny">晴天</button>
           <button class="chip" data-filter="sea">看海</button>
@@ -144,6 +162,7 @@
   <script src="vendor/leaflet.js"></script>
   <script src="data.js"></script>
   <script src="coords.js"></script>
+  <script src="extra_data.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

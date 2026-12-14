@@ -1,11 +1,13 @@
 // Interactive Apple-style Trip Planner with Real Amap (高德) Leaflet Maps
 
+let currentScope = 'domestic'; // 'domestic' | 'overseas' | 'all'
 let currentSort = 'smart';
 let currentFilter = 'all';
 let maxBudgetFilter = 5000;
 let compareIds = [];
 
 let heroMap = null;
+let heroLayerGroup = null;
 let routeMap = null;
 let routeMarkers = [];
 let routeLayerGroup = null;
@@ -47,7 +49,10 @@ function getSmartScore(d) {
 
 function getFilteredAndSorted() {
   let list = DESTINATIONS.filter(d => {
-    if (getDefaultTotal(d) > maxBudgetFilter) return false;
+    if (currentScope !== 'all' && d.category !== currentScope) return false;
+    const tot = getDefaultTotal(d);
+    if (tot > maxBudgetFilter) return false;
+    if (currentFilter === 'under5k') return tot <= 5000;
     if (currentFilter === 'snow') return d.tags.includes('snow');
     if (currentFilter === 'sunny') return d.tags.includes('sunny');
     if (currentFilter === 'sea') return d.tags.includes('sea');
@@ -67,11 +72,10 @@ function getFilteredAndSorted() {
   return list;
 }
 
-// 1. Real Interactive China Overview Map (Leaflet + Amap)
+// 1. Real Interactive China / Asia-Europe Overview Map (Leaflet + Amap)
 function initHeroChinaMap() {
-  const hoverBar = document.getElementById('map-hover-info');
   heroMap = L.map('china-route-map', {
-    center: [37.5, 116.5],
+    center: [35.5, 114.5],
     zoom: 4,
     scrollWheelZoom: false
   });
@@ -81,27 +85,40 @@ function initHeroChinaMap() {
     attribution: '高德地图'
   }).addTo(heroMap);
 
-  // Shanghai Origin Pin
+  heroLayerGroup = L.layerGroup().addTo(heroMap);
+  renderHeroMapMarkers();
+}
+
+function renderHeroMapMarkers() {
+  if (!heroMap || !heroLayerGroup) return;
+  heroLayerGroup.clearLayers();
+  const hoverBar = document.getElementById('map-hover-info');
+
   const shIcon = L.divIcon({
     className: '',
     html: '<div class="city-pin hub">上海出发</div>',
     iconSize: [78, 30],
     iconAnchor: [39, 15]
   });
-  L.marker(SHANGHAI_COORDS, { icon: shIcon, zIndexOffset: 500 }).addTo(heroMap);
+  L.marker(SHANGHAI_COORDS, { icon: shIcon, zIndexOffset: 500 }).addTo(heroLayerGroup);
 
-  // All 10 Destinations with real flight/HSR lines
-  DESTINATIONS.forEach(d => {
-    const c = DEST_COORDS[d.id].center;
+  const visible = DESTINATIONS.filter(d => currentScope === 'all' || d.category === currentScope);
+  const pts = [SHANGHAI_COORDS];
+
+  visible.forEach(d => {
+    const cObj = DEST_COORDS[d.id];
+    if (!cObj) return;
+    const c = cObj.center;
+    pts.push(c);
     const total = getDefaultTotal(d);
     const isSnow = d.tags.includes('snow');
 
     L.polyline([SHANGHAI_COORDS, c], {
-      color: isSnow ? '#0071e3' : '#e67e22',
-      weight: 2,
-      opacity: 0.6,
-      dashArray: '6 6'
-    }).addTo(heroMap);
+      color: d.category === 'overseas' ? '#af52de' : (isSnow ? '#0071e3' : '#e67e22'),
+      weight: 1.8,
+      opacity: 0.45,
+      dashArray: '5 5'
+    }).addTo(heroLayerGroup);
 
     const icon = L.divIcon({
       className: '',
@@ -110,12 +127,18 @@ function initHeroChinaMap() {
       iconAnchor: [48, 15]
     });
 
-    const m = L.marker(c, { icon }).addTo(heroMap);
+    const m = L.marker(c, { icon }).addTo(heroLayerGroup);
     m.on('mouseover', () => {
       hoverBar.innerHTML = `<strong>${d.name}</strong> &nbsp;·&nbsp; ${d.weatherSummary} &nbsp;·&nbsp; ${d.transportOptions[0].shortLabel} &nbsp;·&nbsp; <strong style="color:#0071e3">2人全包 ¥${total.toLocaleString()}</strong>`;
     });
     m.on('click', () => openModal(d.id));
   });
+
+  if (currentScope === 'domestic') {
+    heroMap.setView([35.0, 113.5], 4);
+  } else {
+    heroMap.setView([25.0, 92.0], 3);
+  }
 }
 
 // 2. Render Destination Cards (Concise, Large Typography)
@@ -178,6 +201,9 @@ function renderCards() {
             <div>${t0.baggageNote}</div>
           </div>
 
+          ${d.hsrCompare ? `<div class="compare-note-box"><strong>🚆 高铁 vs 机票：</strong>${d.hsrCompare}</div>` : ''}
+          ${d.visaInfo ? `<div class="compare-note-box"><strong>🛂 白本护照政策：</strong>${d.visaInfo}</div>` : ''}
+
           <div class="card-footer">
             <button class="btn-compare ${inCompare ? 'active' : ''}" onclick="toggleCompare('${d.id}')">
               ${inCompare ? '✓ 已加入对比' : '+ 加入对比'}
@@ -192,6 +218,34 @@ function renderCards() {
 
 // 3. Controls & Budget Slider Binding
 function bindControls() {
+  const slider = document.getElementById('budget-slider');
+  const sliderVal = document.getElementById('budget-slider-val');
+  const visaBanner = document.getElementById('visa-guide-banner');
+
+  document.querySelectorAll('#scope-controls .scope-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('#scope-controls .scope-btn').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      currentScope = btn.dataset.scope;
+      if (currentScope === 'domestic') {
+        slider.min = 2200;
+        slider.max = 5000;
+        slider.value = 5000;
+        maxBudgetFilter = 5000;
+        visaBanner.classList.add('hidden');
+      } else {
+        slider.min = 2200;
+        slider.max = 12000;
+        slider.value = 12000;
+        maxBudgetFilter = 12000;
+        visaBanner.classList.remove('hidden');
+      }
+      sliderVal.textContent = `¥${maxBudgetFilter.toLocaleString()}`;
+      renderHeroMapMarkers();
+      renderCards();
+    });
+  });
+
   document.querySelectorAll('#sort-controls .seg-btn').forEach(btn => {
     btn.addEventListener('click', () => {
       document.querySelectorAll('#sort-controls .seg-btn').forEach(b => b.classList.remove('active'));
@@ -210,8 +264,6 @@ function bindControls() {
     });
   });
 
-  const slider = document.getElementById('budget-slider');
-  const sliderVal = document.getElementById('budget-slider-val');
   slider.addEventListener('input', () => {
     maxBudgetFilter = Number(slider.value);
     sliderVal.textContent = `¥${maxBudgetFilter.toLocaleString()}`;
